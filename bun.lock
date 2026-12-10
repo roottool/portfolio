@@ -6,10 +6,10 @@
       "name": "portfolio",
       "dependencies": {
         "@astrojs/check": "0.9.12",
-        "@fontsource/cinzel-decorative": "5.3.0",
-        "@fontsource/cormorant-garamond": "5.3.0",
-        "@fontsource/cormorant-sc": "5.3.0",
-        "@fontsource/noto-serif-jp": "5.3.1",
+        "@fontsource/cinzel-decorative": "5.3.1",
+        "@fontsource/cormorant-garamond": "5.3.1",
+        "@fontsource/cormorant-sc": "5.3.1",
+        "@fontsource/noto-serif-jp": "5.3.2",
         "astro": "7.4.14",
       },
       "devDependencies": {
@@ -160,13 +160,13 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "^1.2.1", "levn": "^0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@fontsource/cinzel-decorative": ["@fontsource/cinzel-decorative@5.3.0", "", {}, "sha512-9T6Fsv6l+5CUjvKWcTlMtkAYR/C8p2ll0bgT5krOU+DTLJRmaZYpXzcRoxPvENA6+uApa+Yyn0Ft/hdq083iVA=="],
+    "@fontsource/cinzel-decorative": ["@fontsource/cinzel-decorative@5.3.1", "", {}, "sha512-R9MzZ6rfsSAD7PEqCzSBDDMhQN1w9S1AH8mkzwDlvOmrkB/xIh+HuLWHol6rc0G9jaxMn3pM318UBl3an+FDFg=="],
 
-    "@fontsource/cormorant-garamond": ["@fontsource/cormorant-garamond@5.3.0", "", {}, "sha512-weuGsCirGVWBWqpt6YUp0yLThTe4G8YO45noq8wxeJCRvEpq5lFrxNMFSTxcyOyV5k5otzJ8guDzYegdYlcLMQ=="],
+    "@fontsource/cormorant-garamond": ["@fontsource/cormorant-garamond@5.3.1", "", {}, "sha512-p4s1hwOL1LRi3yttsa53gytDm1PwcBI7ImJ5K/IRtLOxajZCCaQKLsNPE6VBs4e2YL3WkB6vEMon5ocHqPeO6w=="],
 
-    "@fontsource/cormorant-sc": ["@fontsource/cormorant-sc@5.3.0", "", {}, "sha512-4iTWFRwm6x6UJ2tJpcMYShL2KLgLSwiXt5KTPSe6GHpDr54ZzkH3/JXXvczGWV3MnzTUc4PCqPsbh/VLNPlxGg=="],
+    "@fontsource/cormorant-sc": ["@fontsource/cormorant-sc@5.3.1", "", {}, "sha512-AHjpLV2ibXqrPCJOuKg1yPHxr3jNPum7xemsB1MeT7TI3FcG2rqnAlOAyk0t0jzoHxMNEbFf2fKaN+MjhyBKJQ=="],
 
-    "@fontsource/noto-serif-jp": ["@fontsource/noto-serif-jp@5.3.1", "", {}, "sha512-ewMVFXmG1Ip5u1Po1E1M3qqm8hsFqja0/26vkoaNylPXW9pnmEcBREqXxp+Fs03wpmhICE6qyYBN2bbfNtsR9Q=="],
+    "@fontsource/noto-serif-jp": ["@fontsource/noto-serif-jp@5.3.2", "", {}, "sha512-vlykINRu2R4UgPfbf/Mh5KtgV+QWsAy6C0hMnLweIJdBAk05N5kim/MWG25R4TJRMbIDW03wQ+kKl/OyiX2L4Q=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
