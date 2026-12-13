@@ -29,6 +29,18 @@
 	},
 	"overrides": [
 		{
+			"files": ["tests/**/*.ts", "evals/**/*.test.ts"],
+			"rules": {
+				"typescript/no-floating-promises": "off"
+			}
+		},
+		{
+			"files": ["evals/**/run.ts"],
+			"rules": {
+				"typescript/no-unsafe-type-assertion": "off"
+			}
+		},
+		{
 			"files": ["scripts/**/*.ts"],
 			"rules": {
 				"no-underscore-dangle": ["warn", { "allow": ["__dirname", "__filename"] }]

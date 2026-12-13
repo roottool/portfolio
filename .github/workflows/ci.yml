@@ -130,6 +130,10 @@ jobs:
             if: ${{ needs.setup.outputs.astro == 'true' }}
             run: bun run lint:markuplint
 
+          # Unconditional: the design rules read global.css and AGENTS.md, which no path filter covers.
+          - name: Run design-system checks
+            run: bun run lint:design
+
   build:
     name: Build
     runs-on: ubuntu-latest
