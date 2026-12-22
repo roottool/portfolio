@@ -99,7 +99,7 @@ interface StyleBlock {
 function styleBlocks(file: string, src: string): StyleBlock[] {
 	if (file.endsWith(".css")) return [{ css: src, offset: 0 }];
 	if (!file.endsWith(".astro")) return [];
-	return [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => ({
+	return [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => ({
 		css: m[1] ?? "",
 		offset: (m.index ?? 0) + m[0].indexOf(">") + 1,
 	}));
@@ -215,6 +215,40 @@ export function onlyImportedFonts(file: string, src: string, imported: Set<strin
 	return out;
 }
 
+/**
+ * Text rendered from `{expressions}` can be Japanese, so a Cormorant stack set inline on its
+ * element must list "Noto Serif JP" second. Ablation finding: the one probe that separated
+ * the instruction sets (3/3 failures without the prose, 1/3 with the long prose).
+ * Stacks set through a <style> class are not inspected.
+ */
+export function dataTextHasJapaneseFallback(file: string, src: string): Violation[] {
+	if (!file.endsWith(".astro")) return [];
+	const out: Violation[] = [];
+	const element =
+		/<([a-z][\w-]*)\b[^>]*?style=(["'])((?:(?!\2)[\s\S])*?)\2[^>]*>([\s\S]*?)<\/\1>/gi;
+	for (const m of src.matchAll(element)) {
+		if (!(m[4] ?? "").includes("{")) continue;
+		const stack = /font-family:\s*([^;]+)/.exec(m[3] ?? "")?.[1];
+		if (!stack || !/Cormorant (?:SC|Garamond)/.test(stack)) continue;
+		const second = stack
+			.split(",")[1]
+			?.trim()
+			.replace(/^["']|["']$/g, "");
+		if (second !== "Noto Serif JP") {
+			out.push(
+				violation(
+					"japanese-fallback",
+					file,
+					src,
+					m.index ?? 0,
+					`data-bound <${m[1]}> font stack needs "Noto Serif JP" second`,
+				),
+			);
+		}
+	}
+	return out;
+}
+
 // ── Static-only ──────────────────────────────────────────────────────
 
 export function staticOnly(file: string, src: string): Violation[] {
@@ -231,7 +265,7 @@ export function staticOnly(file: string, src: string): Violation[] {
 			),
 		);
 	}
-	for (const m of src.matchAll(/<script\b[^>]*>/g)) {
+	for (const m of src.matchAll(/<script\b[^>]*>/gi)) {
 		if (!m[0].includes("application/ld+json")) {
 			out.push(
 				violation(
@@ -372,18 +406,18 @@ export function outlineNeedsReplacement(file: string, src: string): Violation[] 
 export function markupHygiene(file: string, src: string): Violation[] {
 	if (!file.endsWith(".astro")) return [];
 	const out: Violation[] = [];
-	for (const m of src.matchAll(/<img\b[^>]*>/g)) {
+	for (const m of src.matchAll(/<img\b[^>]*>/gi)) {
 		const missing = ["alt", "width", "height", "loading", "decoding"].filter(
 			(a) => !new RegExp(`\\s${a}[=\\s/>]`).test(m[0]),
 		);
 		if (missing.length > 0)
 			out.push(violation("markup", file, src, m.index ?? 0, `<img> missing ${missing.join(", ")}`));
 	}
-	for (const m of src.matchAll(/<iframe\b[^>]*>/g)) {
+	for (const m of src.matchAll(/<iframe\b[^>]*>/gi)) {
 		if (!/\stitle=/.test(m[0]))
 			out.push(violation("markup", file, src, m.index ?? 0, "<iframe> missing title"));
 	}
-	for (const m of src.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) {
+	for (const m of src.matchAll(/<a\b[^>]*target="_blank"[^>]*>/gi)) {
 		if (!m[0].includes("noopener") || !m[0].includes("noreferrer")) {
 			out.push(
 				violation(

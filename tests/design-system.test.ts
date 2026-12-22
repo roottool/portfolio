@@ -8,6 +8,7 @@ import {
 	componentsAreWired,
 	hoverHasFocusCounterpart,
 	importedFamilies,
+	dataTextHasJapaneseFallback,
 	markupHygiene,
 	noCinzelOutsideWordmark,
 	noDuplicateTokenLiterals,
@@ -136,6 +137,27 @@ describe("typography", () => {
 	});
 });
 
+describe("Japanese text", () => {
+	it("gives data-bound text a Noto Serif JP fallback", () => {
+		clean(scan(dataTextHasJapaneseFallback));
+	});
+	it("detects a Cormorant stack without it on data-bound text", () => {
+		const bad = `<h3 style='font-family: "Cormorant SC", serif'>{title}</h3>`;
+		flagged(dataTextHasJapaneseFallback("a.astro", bad), "japanese-fallback");
+		flagged(
+			dataTextHasJapaneseFallback(
+				"a.astro",
+				`<p style='color: red; font-family: "Cormorant Garamond", serif'>#{n} · {d}</p>`,
+			),
+			"japanese-fallback",
+		);
+		const ok = `<h3 style='font-family: "Cormorant SC", "Noto Serif JP", serif'>{title}</h3>`;
+		assert.equal(dataTextHasJapaneseFallback("a.astro", ok).length, 0);
+		const staticText = `<h2 style='font-family: "Cormorant SC", serif'>Soundtrack</h2>`;
+		assert.equal(dataTextHasJapaneseFallback("a.astro", staticText).length, 0);
+	});
+});
+
 describe("static-only (no client-side JavaScript)", () => {
 	it("has no client directives, scripts, or inline handlers", () => {
 		clean(scan(staticOnly));
@@ -143,6 +165,8 @@ describe("static-only (no client-side JavaScript)", () => {
 	it("detects each form of client JS", () => {
 		flagged(staticOnly("a.astro", "<Foo client:load />"), "static-only");
 		flagged(staticOnly("a.astro", "<script>alert(1)</script>"), "static-only");
+		flagged(staticOnly("a.astro", "<SCRIPT>alert(1)</SCRIPT>"), "static-only");
+		flagged(markupHygiene("a.astro", '<IFRAME src="x"></IFRAME>'), "markup");
 		flagged(staticOnly("a.astro", '<button onclick="go()">x</button>'), "static-only");
 		assert.equal(
 			staticOnly("a.astro", '<script is:inline type="application/ld+json" set:html={x} />').length,
