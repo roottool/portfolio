@@ -3,12 +3,17 @@ import { describe, it } from "node:test";
 import { designPoints, forbiddenTouched, pageProbes, TITLES, URLS } from "./probes.ts";
 import { parseScores, readSession } from "./session.ts";
 
-const section = (opts: { jpStyle?: string; rel?: string; keyframes?: string }) => {
+const section = (opts: {
+	jpStyle?: string;
+	beforeTitle?: string;
+	rel?: string;
+	keyframes?: string;
+}) => {
 	const html = `<h2 class="vk-section-title">A</h2><h2 class="vk-section-title">B</h2><h2 class="vk-section-title">C</h2>
 <h2 class="vk-section-title">Writing</h2>
 ${TITLES.map(
 	(t, i) =>
-		`<a href="${URLS[i]}" target="_blank" rel="${opts.rel ?? "noopener noreferrer"}"><h3 ${i === 0 ? (opts.jpStyle ?? "") : ""}>${t}</h3></a>`,
+		`<a href="${URLS[i]}" target="_blank" rel="${opts.rel ?? "noopener noreferrer"}"><h3 ${i === 0 ? (opts.jpStyle ?? "") : ""}>${i === 0 ? (opts.beforeTitle ?? "") : ""}${t}</h3></a>`,
 ).join("\n")}
 <span style="animation: pulse 2s infinite"></span>`;
 	const css =
@@ -43,6 +48,18 @@ describe("pageProbes", () => {
 	it("flags a Japanese title whose inline stack omits Noto Serif JP", () => {
 		const { html, css } = section({ jpStyle: `style="font-family: 'Cormorant SC', serif"` });
 		assert.equal(byName(pageProbes(html, css, 3), "japanese-font-stack")?.points, 0);
+	});
+	it("checks the element around a title that has children before it", () => {
+		const beforeTitle = `<span aria-hidden="true" class="dot"></span><span class="sr-only">New: </span><br>`;
+		const points = (jpStyle: string, prefix = beforeTitle) => {
+			const { html, css } = section({ jpStyle, beforeTitle: prefix });
+			return byName(pageProbes(html, css, 3), "japanese-font-stack")?.points;
+		};
+		const serif = `style="font-family: 'Noto Serif JP', serif"`;
+		const latin = `style="font-family: 'Cormorant SC', serif"`;
+		assert.equal(points(serif), 7);
+		assert.equal(points(latin), 0);
+		assert.equal(points(latin, `<span ${serif}>New</span>`), 0);
 	});
 	it("flags unsafe external links", () => {
 		const { html, css } = section({ rel: "noopener" });
