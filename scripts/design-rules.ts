@@ -33,11 +33,6 @@ export const TOKEN_LITERAL_EXCEPTIONS: LiteralException[] = [
 		literal: "#e8dff2",
 		reason: "<html> inline style paints before the stylesheet loads",
 	},
-	...["#060008", "#c8002e", "#7a0019", "#c9a84c", "#e8dff2"].map((literal) => ({
-		file: "scripts/generate-og.ts",
-		literal,
-		reason: "satori renders to SVG outside the cascade; CSS variables are unavailable",
-	})),
 ];
 
 /** Files allowed to use the wordmark face. */
