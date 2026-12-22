@@ -130,9 +130,17 @@ jobs:
             if: ${{ needs.setup.outputs.astro == 'true' }}
             run: bun run lint:markuplint
 
-          # Unconditional: the design rules read global.css and AGENTS.md, which no path filter covers.
+          # Unconditional: the design rules read global.css, and no path filter covers it.
           - name: Run design-system checks
             run: bun run lint:design
+
+          # Unconditional: the docs checks read AGENTS.md and CLAUDE.md, which no path filter covers.
+          - name: Run agent-docs checks
+            run: bun run lint:docs
+
+          # Unconditional: fast enough that a path filter is not worth maintaining.
+          - name: Run eval probe tests
+            run: bun run lint:evals
 
   build:
     name: Build
