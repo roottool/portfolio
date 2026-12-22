@@ -103,6 +103,32 @@ function styleBlocks(file: string, src: string): StyleBlock[] {
 const stripComments = (css: string): string =>
 	css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
 
+const STRING_LITERAL = /(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
+
+/**
+ * CSS carried by `style` attributes in .astro markup: a quoted value, or every string
+ * literal inside a `style={...}` expression.
+ */
+function inlineStyles(file: string, src: string): StyleBlock[] {
+	if (!file.endsWith(".astro")) return [];
+	return [...src.matchAll(/\sstyle=(?:(["'])([\s\S]*?)\1|\{)/g)].flatMap((m) => {
+		const last = (m.index ?? 0) + m[0].length - 1;
+		if (m[2] !== undefined) return [{ css: m[2], offset: last - m[2].length }];
+		const close = matchingBrace(src, last);
+		if (close === -1) return [];
+		return [...src.slice(last + 1, close).matchAll(STRING_LITERAL)].map((literal) => ({
+			css: literal[2] ?? "",
+			offset: last + 1 + literal.index + 1,
+		}));
+	});
+}
+
+/** Every place CSS declarations can live in a .css or .astro file. */
+const cssSources = (file: string, src: string): StyleBlock[] => [
+	...styleBlocks(file, src),
+	...inlineStyles(file, src),
+];
+
 // ── Colour ───────────────────────────────────────────────────────────
 
 const TW_COLOR_UTILITY =
@@ -164,6 +190,81 @@ export function noDuplicateTokenLiterals(
 	return out;
 }
 
+const PLAIN_ACCENT = /var\(\s*(--vk-(?:crimson|gold|silver))\s*[,)]/;
+
+/** Index of the `)` matching the `(` at `open`, or the end of the source. */
+function matchingParen(src: string, open: number): number {
+	let depth = 0;
+	for (let i = open; i < src.length; i++) {
+		if (src[i] === "(") depth++;
+		else if (src[i] === ")" && --depth === 0) return i;
+	}
+	return src.length;
+}
+
+/** Selectors and at-rules whose blocks are still open at `index`. */
+function enclosingPreludes(css: string, index: number): string[] {
+	const open: string[] = [];
+	let start = 0;
+	for (let i = 0; i < index; i++) {
+		if (css[i] === "{") open.push(css.slice(start, i));
+		else if (css[i] === "}") open.pop();
+		else if (css[i] !== ";") continue;
+		start = i + 1;
+	}
+	return open;
+}
+
+/** `:not(...)` removed: `:not(:hover)` describes the resting state. */
+function withoutNegations(selector: string): string {
+	const start = selector.indexOf(":not(");
+	if (start === -1) return selector;
+	const close = matchingParen(selector, start + 4);
+	return selector.slice(0, start) + withoutNegations(selector.slice(close + 1));
+}
+
+/** Split a selector list on the commas that are not inside parentheses. */
+function selectorList(prelude: string): string[] {
+	const out = [""];
+	let depth = 0;
+	for (const char of prelude) {
+		if (char === "(") depth++;
+		else if (char === ")") depth--;
+		if (char === "," && depth === 0) out.push("");
+		else out[out.length - 1] += char;
+	}
+	return out;
+}
+
+/** True when the block applies only on :hover or :focus. At-rules are not selectors. */
+const isEmphasisOnly = (prelude: string): boolean =>
+	!prelude.trim().startsWith("@") &&
+	selectorList(prelude).every((s) => /:(?:hover|focus)/.test(withoutNegations(s)));
+
+/** Gradients rest on `*-dim`; the plain accent token is kept for :hover and :focus. */
+export function restingGradientsUseDimTokens(file: string, src: string): Violation[] {
+	const out: Violation[] = [];
+	for (const { css: raw, offset } of cssSources(file, src)) {
+		const css = stripComments(raw);
+		for (const m of css.matchAll(/gradient\(/g)) {
+			const open = m.index + m[0].length - 1;
+			const token = PLAIN_ACCENT.exec(css.slice(open, matchingParen(css, open) + 1))?.[1];
+			if (!token) continue;
+			if (enclosingPreludes(css, m.index).some(isEmphasisOnly)) continue;
+			out.push(
+				violation(
+					"gradient-dim",
+					file,
+					src,
+					offset + m.index,
+					`gradient uses ${token} at rest; use ${token}-dim (the plain token is for :hover/:focus)`,
+				),
+			);
+		}
+	}
+	return out;
+}
+
 // ── Typography ───────────────────────────────────────────────────────
 
 export function noCinzelOutsideWordmark(file: string, src: string): Violation[] {
@@ -186,12 +287,23 @@ export function importedFamilies(globalCss: string): Set<string> {
 	return families;
 }
 
-const FAMILY_DECLARATION = /font-family:\s*([^;'}\n]+)|fontFamily:\s*"([^"]+)"/g;
+// A value runs to the end of its declaration: formatted CSS puts each family on its own line.
+const CSS_FAMILY = /font-family:\s*([^;}]+)/g;
+const JS_FAMILY = /fontFamily:\s*"([^"]+)"/g;
 
 export function onlyImportedFonts(file: string, src: string, imported: Set<string>): Violation[] {
 	const out: Violation[] = [];
-	for (const m of src.matchAll(FAMILY_DECLARATION)) {
-		for (const raw of (m[1] ?? m[2] ?? "").split(",")) {
+	const declarations = [
+		...cssSources(file, src).flatMap(({ css, offset }) =>
+			[...stripComments(css).matchAll(CSS_FAMILY)].map((m) => ({
+				value: m[1] ?? "",
+				index: offset + (m.index ?? 0),
+			})),
+		),
+		...[...src.matchAll(JS_FAMILY)].map((m) => ({ value: m[1] ?? "", index: m.index ?? 0 })),
+	];
+	for (const { value, index } of declarations) {
+		for (const raw of value.split(",")) {
 			const family = raw.trim().replace(/^["']|["']$/g, "");
 			if (!family || GENERIC_FAMILIES.has(family) || imported.has(family)) continue;
 			if (/^(?:var|calc)\(/.test(family)) continue;
@@ -201,7 +313,7 @@ export function onlyImportedFonts(file: string, src: string, imported: Set<strin
 					"font-not-imported",
 					file,
 					src,
-					m.index ?? 0,
+					index,
 					`"${family}" is not imported in global.css`,
 				),
 			);
@@ -431,20 +543,34 @@ export function markupHygiene(file: string, src: string): Violation[] {
 // ── Components ───────────────────────────────────────────────────────
 
 const SECTION_HEADING =
-	/<h2\b[^>]*class="vk-section-title"[^>]*>\s*<span\b[^>]*style="color: var\(--vk-gold\); font-size: 1rem"[^>]*>[^<\s][^<]*<\/span>/;
+	/<h2\b[^>]*class="vk-section-title"[^>]*>\s*<span\b([^>]*)>\s*[^<\s][^<]*<\/span\s*>/;
+
+const GLYPH_STYLE = ["color:var(--vk-gold)", "font-size:1rem"];
+
+/** Gold, 1rem and hidden from assistive technology, in any attribute or declaration order. */
+function isSectionGlyph(attributes: string): boolean {
+	const declarations = (/\sstyle=(["'])([\s\S]*?)\1/.exec(attributes)?.[2] ?? "")
+		.split(";")
+		.map((d) => d.replace(/\s+/g, ""))
+		.filter(Boolean)
+		.toSorted();
+	return (
+		/\saria-hidden=(["'])true\1/.test(attributes) && declarations.join() === GLYPH_STYLE.join()
+	);
+}
 
 /** Section components: gold-glyph `vk-section-title`, and surfaces via `card-base`. */
 export function sectionComponentShape(file: string, src: string): Violation[] {
 	if (!/^src\/components\/[^/]+\.astro$/.test(file)) return [];
 	const out: Violation[] = [];
-	if (!SECTION_HEADING.test(src)) {
+	if (!isSectionGlyph(SECTION_HEADING.exec(src)?.[1] ?? "")) {
 		out.push(
 			violation(
 				"section-heading",
 				file,
 				src,
 				0,
-				'needs <h2 class="vk-section-title"> containing a gold (1rem) glyph <span>',
+				'needs <h2 class="vk-section-title"> containing a gold (1rem) glyph <span aria-hidden="true">',
 			),
 		);
 	}
