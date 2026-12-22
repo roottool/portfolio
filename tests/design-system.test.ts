@@ -17,6 +17,7 @@ import {
 	outlineNeedsReplacement,
 	parseColorTokens,
 	reducedMotionCoversKeyframes,
+	restingGradientsUseDimTokens,
 	sectionComponentShape,
 	staticOnly,
 	staticSiteConfig,
@@ -102,6 +103,51 @@ describe("colour", () => {
 		const exception = [{ file: "a.astro", literal: "#c8002e", reason: "test" }];
 		assert.equal(noDuplicateTokenLiterals("a.astro", "#c8002e", TOKENS, exception).length, 0);
 	});
+
+	it("rests gradients on *-dim tokens", () => {
+		clean(scan(restingGradientsUseDimTokens));
+	});
+	it("detects a plain accent token in a resting gradient", () => {
+		const gradient = "linear-gradient(90deg, transparent, var(--vk-crimson))";
+		flagged(
+			restingGradientsUseDimTokens("x.css", `.bar { background: ${gradient}; }`),
+			"gradient-dim",
+		);
+		flagged(
+			restingGradientsUseDimTokens("a.astro", `<i style="background: ${gradient}"></i>`),
+			"gradient-dim",
+		);
+		const multiline = `<i
+	style="
+		background: radial-gradient(
+			circle,
+			rgba(0, 0, 0, 0.4),
+			var(--vk-gold)
+		);
+	"
+></i>`;
+		const vs = restingGradientsUseDimTokens("a.astro", multiline);
+		flagged(vs, "gradient-dim");
+		assert.equal(vs[0]?.line, 3);
+		flagged(
+			restingGradientsUseDimTokens(
+				"a.astro",
+				`<style>@media (min-width: 1px) { .bar { background: conic-gradient(var(--vk-silver), red) } }</style>`,
+			),
+			"gradient-dim",
+		);
+	});
+	it("allows dim tokens, solid fills and emphasis states", () => {
+		for (const css of [
+			".bar { background: linear-gradient(var(--vk-crimson-dim), transparent); }",
+			".bar { background: var(--vk-crimson); }",
+			".bar:hover { background: linear-gradient(var(--vk-crimson), transparent); }",
+			".bar:focus-visible::after { background: linear-gradient(var(--vk-gold), transparent); }",
+			".bar { &:hover { background: linear-gradient(var(--vk-gold), transparent); } }",
+		]) {
+			clean(restingGradientsUseDimTokens("x.css", css));
+		}
+	});
 });
 
 describe("typography", () => {
@@ -134,6 +180,36 @@ describe("typography", () => {
 			).length,
 			0,
 		);
+	});
+});
+
+describe("formatted font stacks", () => {
+	it("reads every line of a font stack", () => {
+		const inline = `<p
+	style="
+		font-family:
+			Cormorant SC,
+			Comic Sans MS,
+			serif;
+	"
+>x</p>`;
+		const block = `<style>
+	.x {
+		font-family:
+			"Cormorant SC",
+			"Comic Sans MS",
+			serif;
+	}
+</style>`;
+		for (const src of [inline, block]) {
+			assert.deepEqual(
+				onlyImportedFonts("a.astro", src, FONTS).map((v) => v.message),
+				['"Comic Sans MS" is not imported in global.css'],
+			);
+		}
+	});
+	it("stops at the end of the style attribute", () => {
+		clean(onlyImportedFonts("a.astro", `<p style="font-family: serif" class="a b">x</p>`, FONTS));
 	});
 });
 
@@ -279,12 +355,30 @@ describe("section components", () => {
 			"section-heading",
 		);
 		const handRolled =
-			'<h2 class="vk-section-title"><span style="color: var(--vk-gold); font-size: 1rem">♪</span></h2><div style="background: var(--vk-surface)"></div>';
+			'<h2 class="vk-section-title"><span aria-hidden="true" style="color: var(--vk-gold); font-size: 1rem">♪</span></h2><div style="background: var(--vk-surface)"></div>';
 		const vs = sectionComponentShape("src/components/X.astro", handRolled);
 		assert.deepEqual(
 			vs.map((v) => v.rule),
 			["surface"],
 		);
+	});
+	it("accepts a formatted heading glyph in any attribute order", () => {
+		const formatted = `<h2 class="vk-section-title">
+	<span
+		style="
+			font-size: 1rem;
+			color: var(--vk-gold);
+		"
+		aria-hidden="true">♪</span
+	>
+	Soundtrack
+</h2>`;
+		clean(sectionComponentShape("src/components/X.astro", formatted));
+	});
+	it("requires aria-hidden on the heading glyph", () => {
+		const exposed =
+			'<h2 class="vk-section-title"><span style="color: var(--vk-gold); font-size: 1rem">♪</span></h2>';
+		flagged(sectionComponentShape("src/components/X.astro", exposed), "section-heading");
 	});
 
 	it("wires every component into the index page", () => {
