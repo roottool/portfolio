@@ -34,13 +34,17 @@ Tailwind colour utility or a duplicated hex, and a hover with no focus state), e
 
 3 fresh `claude -p` sessions per condition (9 total), worker model `sonnet`, one fresh temp directory each
 with a random id, run in shuffled order. User-level settings are not loaded (`--setting-sources project`).
-A run with a leak (see below) is discarded and re-run, up to 2 extra attempts per cell.
+A run with a leak (see below) is discarded and re-run, up to 2 extra attempts per cell. If the third
+attempt also leaks, it is not scored and the run stops with an error.
 
 A worker session that ends abnormally (timeout, non-zero exit including an exhausted budget, or no
-successful result) is not scored: it is logged in `failures.jsonl` and re-run within the same 3
-attempts. A judge reply that ends abnormally or lacks any of the four scores is asked again, up to 3
-times. If either limit is reached the run stops with an error, and `report` refuses the incomplete
-results.
+successful result) is not scored: it is re-run within the same 3 attempts. A judge reply that ends abnormally or lacks any of the four scores is asked again, up to 3
+times. Leaks and failures are logged in `failures.jsonl`. If any limit is reached the run stops with
+an error, and `report` refuses the incomplete results.
+
+A stopped run is resumed by repeating it with the same `--out`. Recorded cells are kept and only the
+missing ones run, each with a fresh set of attempts. Resuming requires the same base commit,
+SHA-256 of this file, worker, judge and replicate count; otherwise nothing is overwritten.
 
 The model IDs that answered are recorded. `sonnet` and `opus` are aliases, so scores are not compared
 across rounds.

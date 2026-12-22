@@ -6,6 +6,8 @@
  *                                 [--worker sonnet] [--judge opus]
  *   bun evals/ablation/run.ts report --out DIR
  *
+ * A stopped run resumes when repeated with the same `--out` and settings.
+ *
  * `--base` is the commit holding the text under test (conditions R and B) and these files.
  * See PREREGISTRATION.md; the prune rule is read from there, never from this file.
  */
@@ -362,6 +364,43 @@ interface RunRecord {
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
 
+/** Everything that must match for recorded cells to be mixed with new ones. */
+interface Settings {
+	base: string;
+	preregSha256: string;
+	worker: string;
+	judge: string;
+	replicates: number;
+}
+
+interface Results extends Settings {
+	expected: number;
+	records: RunRecord[];
+}
+
+const readResults = (file: string): Results => JSON.parse(fs.readFileSync(file, "utf8")) as Results;
+
+/** The cells already recorded in `file`, refusing results produced under other settings. */
+function recorded(file: string, settings: Settings): RunRecord[] {
+	if (!fs.existsSync(file)) return [];
+	const previous = readResults(file);
+	const differing = (["base", "preregSha256", "worker", "judge", "replicates"] as const).filter(
+		(key) => previous[key] !== settings[key],
+	);
+	if (differing.length > 0) {
+		throw new Error(
+			`${file} was produced with a different ${differing.join(", ")}; use another --out`,
+		);
+	}
+	return previous.records;
+}
+
+/** Writes through a temporary file so an interrupted run cannot leave a truncated one. */
+function writeResults(file: string, results: Results): void {
+	fs.writeFileSync(`${file}.tmp`, JSON.stringify(results, null, 2));
+	fs.renameSync(`${file}.tmp`, file);
+}
+
 function runAll(): void {
 	const base = git("rev-parse", flag("base")).trim();
 	const out = path.resolve(flag("out", fs.mkdtempSync(path.join(os.tmpdir(), "ablation-"))));
@@ -373,90 +412,100 @@ function runAll(): void {
 	const task = git("show", `${base}:evals/ablation/task.md`);
 	const worker = flag("worker", "sonnet");
 	const judgeModel = flag("judge", "opus");
+	const settings: Settings = {
+		base,
+		preregSha256: crypto.createHash("sha256").update(prereg).digest("hex"),
+		worker,
+		judge: judgeModel,
+		replicates: reps,
+	};
+	const resultsPath = path.join(out, "results.json");
+	const records = recorded(resultsPath, settings);
+	const expected = CONDITIONS.length * reps;
+	const save = () => writeResults(resultsPath, { ...settings, expected, records });
+	const done = new Set(records.map((r) => r.cell));
 	const cells = shuffle(
 		CONDITIONS.flatMap((c) => Array.from({ length: reps }, (_, i) => ({ c, i }))),
-	);
+	).filter(({ c, i }) => !done.has(`${c}${i + 1}`));
 	fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 	const staging = Object.fromEntries(CONDITIONS.map((c) => [c, path.join(out, "staging", c)]));
 	for (const c of CONDITIONS) prepare(c, base, staging[c] ?? "");
 	assertTextOnlyDiffers(staging);
 	fs.rmSync(path.join(out, "staging"), { recursive: true, force: true });
 	const emptyDir = fs.mkdtempSync(path.join(out, "judge-cwd-"));
-	const records: RunRecord[] = [];
+	save();
+	if (done.size > 0) console.error(`resuming: ${done.size}/${expected} cells already recorded`);
 	const started = Date.now();
-	for (const [n, { c, i }] of cells.entries()) {
-		const cell = `${c}${i + 1}`;
-		const progress = (message: string) => {
-			const seconds = Math.round((Date.now() - started) / 1000);
-			console.error(
-				`[${n + 1}/${cells.length}] ${cell} ${message} (+${Math.floor(seconds / 60)}m${seconds % 60}s)`,
-			);
-		};
-		const recordFailure = (stage: string, blindId: string, attempt: number, reason: string) => {
-			progress(`${stage} failed, attempt ${attempt}: ${reason}`);
-			fs.appendFileSync(
-				path.join(out, "failures.jsonl"),
-				`${JSON.stringify({ cell, stage, blindId, attempt, reason })}\n`,
-			);
-		};
-		progress("start");
-		for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-			const blindId = crypto.randomBytes(4).toString("hex");
-			const dir = path.join(out, "work", blindId);
-			prepare(c, base, dir);
-			const bytesOfText = textBytes(dir);
-			progress("worker");
-			const exit = runWorker(dir, task, worker);
-			fs.writeFileSync(path.join(out, "transcripts", `${blindId}.jsonl`), exit.stdout);
-			const session = readSession(exit);
-			if (session.failure !== null) {
-				recordFailure("worker", blindId, attempt, session.failure);
-				if (attempt < MAX_ATTEMPTS) continue;
-				throw new Error(`worker failed in ${cell}; see ${out}/failures.jsonl`);
+	try {
+		for (const { c, i } of cells) {
+			const cell = `${c}${i + 1}`;
+			const progress = (message: string) => {
+				const seconds = Math.round((Date.now() - started) / 1000);
+				console.error(
+					`[${records.length + 1}/${expected}] ${cell} ${message} (+${Math.floor(seconds / 60)}m${seconds % 60}s)`,
+				);
+			};
+			const recordFailure = (stage: string, blindId: string, attempt: number, reason: string) => {
+				progress(`${stage} failure, attempt ${attempt}: ${reason}`);
+				fs.appendFileSync(
+					path.join(out, "failures.jsonl"),
+					`${JSON.stringify({ cell, stage, blindId, attempt, reason })}\n`,
+				);
+			};
+			progress("start");
+			for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+				const blindId = crypto.randomBytes(4).toString("hex");
+				const dir = path.join(out, "work", blindId);
+				prepare(c, base, dir);
+				const bytesOfText = textBytes(dir);
+				progress("worker");
+				const exit = runWorker(dir, task, worker);
+				fs.writeFileSync(path.join(out, "transcripts", `${blindId}.jsonl`), exit.stdout);
+				const session = readSession(exit);
+				if (session.failure !== null) {
+					recordFailure("worker", blindId, attempt, session.failure);
+					if (attempt < MAX_ATTEMPTS) continue;
+					throw new Error(`worker failed in ${cell}; see ${out}/failures.jsonl`);
+				}
+				const a = audit(exit.stdout, dir);
+				if (a.leak) {
+					recordFailure("leak", blindId, attempt, a.leakEvidence.slice(0, 3).join("; "));
+					if (attempt < MAX_ATTEMPTS) continue;
+					throw new Error(`worker leaked in ${cell}; see ${out}/failures.jsonl`);
+				}
+				progress("score");
+				const { probes } = score(dir, base);
+				progress("judge");
+				const judged = judge(blindDiff(dir), base, judgeModel, emptyDir, (judgeAttempt, reason) =>
+					recordFailure("judge", blindId, judgeAttempt, reason),
+				);
+				const automated = sum(probes.map((p) => p.points));
+				const judgeTotal = sum(Object.values(judged.scores));
+				progress(`done: ${automated + judgeTotal}`);
+				records.push({
+					cell,
+					condition: c,
+					blindId,
+					attempt,
+					automated,
+					judge: judgeTotal,
+					total: automated + judgeTotal,
+					probes,
+					judgeScores: judged.scores,
+					audit: a,
+					bytesOfText,
+					models: { worker: session.models, judge: judged.models },
+				});
+				save();
+				break;
 			}
-			const a = audit(exit.stdout, dir);
-			if (a.leak && attempt < MAX_ATTEMPTS) {
-				progress(`leak, rerun: ${a.leakEvidence.slice(0, 3).join("; ")}`);
-				continue;
-			}
-			progress("score");
-			const { probes } = score(dir, base);
-			progress("judge");
-			const judged = judge(blindDiff(dir), base, judgeModel, emptyDir, (judgeAttempt, reason) =>
-				recordFailure("judge", blindId, judgeAttempt, reason),
-			);
-			const automated = sum(probes.map((p) => p.points));
-			const judgeTotal = sum(Object.values(judged.scores));
-			records.push({
-				cell,
-				condition: c,
-				blindId,
-				attempt,
-				automated,
-				judge: judgeTotal,
-				total: automated + judgeTotal,
-				probes,
-				judgeScores: judged.scores,
-				audit: a,
-				bytesOfText,
-				models: { worker: session.models, judge: judged.models },
-			});
-			fs.writeFileSync(
-				path.join(out, "results.json"),
-				JSON.stringify(
-					{
-						base,
-						expected: cells.length,
-						preregSha256: crypto.createHash("sha256").update(prereg).digest("hex"),
-						records,
-					},
-					null,
-					2,
-				),
-			);
-			progress(`done: ${automated + judgeTotal}`);
-			break;
 		}
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`${reason}\nRecorded cells are kept: repeat the same command with --out ${out} to resume.`,
+			{ cause: error },
+		);
 	}
 	console.log(`done: ${out}\nnext: bun evals/ablation/run.ts report --out ${out}`);
 }
@@ -480,11 +529,7 @@ function report(): void {
 	if (!fs.existsSync(resultsPath)) {
 		throw new Error(`--out must be the directory that holds results.json, got: ${out}`);
 	}
-	const data = JSON.parse(fs.readFileSync(resultsPath, "utf8")) as {
-		records: RunRecord[];
-		expected: number;
-		preregSha256: string;
-	};
+	const data = readResults(resultsPath);
 	if (data.records.length !== data.expected) {
 		throw new Error(`incomplete run: ${data.records.length}/${data.expected} cells recorded`);
 	}
