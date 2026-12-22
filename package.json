@@ -27,6 +27,7 @@
 		"lint:markuplint": "markuplint \"**/*.astro\"",
 		"lint:design": "bun test tests/design-system.test.ts",
 		"lint:docs": "bun test tests/instructions.test.ts",
+		"lint:evals": "bun test evals/ablation/probes.test.ts",
 		"fix": "run-s -c fix:* format",
 		"fix:oxeslint": "oxlint --fix && eslint --fix .",
 		"format": "oxfmt"

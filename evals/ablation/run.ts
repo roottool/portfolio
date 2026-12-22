@@ -91,6 +91,7 @@ function prepare(cond: Condition, base: string, original: string, dir: string): 
 	const pkgPath = path.join(dir, "package.json");
 	const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { scripts: Record<string, string> };
 	delete pkg.scripts["lint:docs"];
+	delete pkg.scripts["lint:evals"];
 	fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, "\t")}\n`);
 	if (cond === "A") extractFromRev(original, TEXT_PATHS, dir);
 	if (cond === "B")
