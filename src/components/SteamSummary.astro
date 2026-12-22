@@ -51,13 +51,27 @@ const games = processGames(data.games).slice(0, 12);
 				<div class="flex flex-col gap-0.5">
 					<h3
 						class="text-xs sm:text-sm font-semibold truncate"
-						style='font-family: "Cormorant SC", "Noto Serif JP", serif; letter-spacing: 0.03em; color: var(--vk-text)'
+						style="
+							font-family:
+								Cormorant SC,
+								Noto Serif JP,
+								serif;
+							letter-spacing: 0.03em;
+							color: var(--vk-text);
+						"
 					>
 						{game.name}
 					</h3>
 					<p
 						class="text-sm"
-						style='color: var(--vk-muted); font-family: "Cormorant Garamond", "Noto Serif JP", serif; font-style: italic'
+						style="
+							color: var(--vk-muted);
+							font-family:
+								Cormorant Garamond,
+								Noto Serif JP,
+								serif;
+							font-style: italic;
+						"
 					>
 						{(game.playtime_forever / STEAM.MINUTES_PER_HOUR).toFixed(1)} hrs in communion
 					</p>
