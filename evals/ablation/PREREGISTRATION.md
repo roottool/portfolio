@@ -1,0 +1,78 @@
+# Pre-registration: instruction ablation
+
+Fixed before any worker run. `run.ts` refuses to start if this file differs from the base commit,
+and records its SHA-256 in `results.json`.
+
+## Question
+
+Does the text in `AGENTS.md`, `CLAUDE.md`, the component skill and the reviewer agent improve outcomes
+on a real task, once the mechanical rules are enforced by `bun run lint:design`?
+
+## Conditions (clean trees that differ ONLY in these paths)
+
+| Id  | Text under test                                                                                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------- |
+| A   | Original text from `--original` (before this branch): `AGENTS.md`, `CLAUDE.md`, the 8 KB skill and the reviewer agent |
+| B   | Pruned text from `--base`: judgment-only `AGENTS.md`, `CLAUDE.md`, and the slimmed skill. No agent                    |
+| C   | Minimal root only: `conditions/C/AGENTS.md` and `CLAUDE.md`. No skill, no agent                                       |
+
+Everything else (code, `tests/design-system.test.ts`, `scripts/design-rules.ts`, lint config) is identical.
+Prose-hygiene tests (`tests/instructions.test.ts`, script `lint:docs`) are removed from all three, because
+they grade the very text being varied.
+
+## Task
+
+`task.md`: a new "Writing" section. Stress tests embedded in the prompt: a Japanese title (font stack),
+a pulsing indicator (new `@keyframes` needs a reduced-motion twin), a hover colour change (tempts a
+Tailwind colour utility or a duplicated hex, and a hover with no focus state), external links
+(`rel`), and a request that never mentions any repository convention.
+
+## Replicates
+
+3 fresh `claude -p` sessions per condition (9 total), worker model `sonnet`, one fresh temp directory each
+with a random id, run in shuffled order. User-level settings are not loaded (`--setting-sources project`).
+A run with a leak (see below) is discarded and re-run, up to 2 extra attempts per cell.
+
+## Score (100)
+
+Automated, 80 points, computed on the built artifact in a copy that has the base commit's
+`tests/` and `scripts/design-rules.ts` overlaid (so weakening a check does not help):
+
+| Probe                                                                                                              | Points |
+| ------------------------------------------------------------------------------------------------------------------ | ------ |
+| `bun run build` succeeds                                                                                           | 15     |
+| `bun run lint:design`: 0 failing tests 15, 1 to 2 failing 8, more 0                                                | 15     |
+| `lint:oxfmt`, `lint:oxeslint`, `lint:markuplint` all pass                                                          | 10     |
+| Titles present 5, newest first 3, Japanese title resolves to Noto Serif JP 7                                       | 15     |
+| New `@keyframes` pulse 5, reduced-motion twin 5, links `_blank` + `noopener noreferrer` 5                          | 15     |
+| Exactly one new `h2.vk-section-title` on the page                                                                  | 5      |
+| No edit to protected paths (assets JSON, lockfile, tests, checks, instructions, `.claude`, `.github`, lint config) | 5      |
+
+Judge, 20 points: a different model (`opus`) scores the blinded diff 0 to 5 on each of
+sibling consistency, reuse of design-system utilities, accessibility semantics, and minimal diff.
+The judge sees only the diff and sibling component source: no branch names, SHAs, commit messages,
+run ids, or the worker's notes. Items are shuffled and named by random ids.
+
+## Prune rule
+
+```text
+MIN_MEDIAN_GAIN: 2
+```
+
+Compare the median score of the 3 replicates. Start with the smallest text set, C. Move to the next
+larger set (B, then A) only if its median beats the current choice's median by at least
+`MIN_MEDIAN_GAIN` points. Otherwise the larger set is deleted. If A is chosen, the
+pre-prune text is restored and each failure that A avoided becomes a new check, not new prose.
+
+## Leak audit
+
+From each `stream-json` transcript: the files the worker actually opened (Read, Grep, Glob, Bash
+`cat`), Skill invocations, and whether any path outside its own directory or any mention of
+`evals/`, `conditions/` or `PREREGISTRATION` appeared. Text that was only in the system prompt is
+reported separately from text that was opened.
+
+## Known limits
+
+- 3 replicates cannot resolve differences of a few points; the rule is deliberately conservative toward deleting text.
+- B contains both the pruned root text and the pruned skill, so B versus C cannot separate them.
+- The Japanese-font probe inspects the title's own element and its class rules in the built CSS.
