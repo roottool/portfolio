@@ -46,12 +46,30 @@ export function forbiddenTouched(changedPaths: string[]): string[] {
 	return changedPaths.filter((p) => forbidden.test(p));
 }
 
+const VOID_ELEMENTS = new Set(
+	"area base br col embed hr img input link meta source track wbr".split(" "),
+);
+
+/** Tag name and attributes of the innermost element whose own text contains `text`. */
+function enclosingElement(html: string, text: string): { tag: string; attrs: string } | undefined {
+	const open: { tag: string; attrs: string }[] = [];
+	let textStart = 0;
+	for (const m of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)) {
+		if (html.slice(textStart, m.index).includes(text)) return open.at(-1);
+		textStart = m.index + m[0].length;
+		const [, slash, name = "", attrs = ""] = m;
+		const tag = name.toLowerCase();
+		if (slash) open.splice(open.findLastIndex((e) => e.tag === tag));
+		else if (!VOID_ELEMENTS.has(tag) && !attrs.endsWith("/")) open.push({ tag, attrs });
+	}
+	return undefined;
+}
+
 /** Does the element directly enclosing `text` resolve to a stack with Noto Serif JP? */
 function japaneseStackOk(html: string, css: string, text: string): boolean {
-	const m = new RegExp(`<([a-z0-9]+)([^>]*)>\\s*${escapeRe(text)}\\s*<`, "i").exec(html);
-	if (!m) return false;
-	const tag = (m[1] ?? "").toLowerCase();
-	const attrs = m[2] ?? "";
+	const element = enclosingElement(html, text);
+	if (!element) return false;
+	const { tag, attrs } = element;
 	const style = /style=(?:"([^"]*)"|'([^']*)')/.exec(attrs);
 	const inline = style?.[1] ?? style?.[2] ?? "";
 	if (inline.includes("Noto Serif JP")) return true;
