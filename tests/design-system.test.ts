@@ -148,6 +148,37 @@ describe("colour", () => {
 			clean(restingGradientsUseDimTokens("x.css", css));
 		}
 	});
+	it("reads string literals inside style expressions", () => {
+		const gradient = "background: linear-gradient(var(--vk-gold), transparent)";
+		for (const attribute of [
+			`style={"${gradient}"}`,
+			`style={on ? "color: red" : "${gradient}"}`,
+			`style={on ? '${gradient}' : undefined}`,
+			`style={\`${gradient}; animation-delay: \${i}s\`}`,
+		]) {
+			flagged(restingGradientsUseDimTokens("a.astro", `<i ${attribute}></i>`), "gradient-dim");
+		}
+	});
+	it("exempts a selector list only when every selector is an emphasis state", () => {
+		const body = "{ background: linear-gradient(var(--vk-gold), transparent); }";
+		for (const selector of [
+			".bar, .bar:hover",
+			".bar:focus-visible,\n.other",
+			".bar:not(:hover)",
+			".bar:not(:is(:hover, :focus))",
+			"@media (hover:hover) { .bar",
+		]) {
+			const close = selector.startsWith("@") ? " }" : "";
+			flagged(restingGradientsUseDimTokens("x.css", `${selector} ${body}${close}`), "gradient-dim");
+		}
+		for (const selector of [
+			".bar:hover, .bar:focus-visible",
+			".bar:is(:hover, :focus)",
+			".bar:hover:not(.off)",
+		]) {
+			clean(restingGradientsUseDimTokens("x.css", `${selector} ${body}`));
+		}
+	});
 });
 
 describe("typography", () => {
@@ -206,6 +237,16 @@ describe("formatted font stacks", () => {
 				onlyImportedFonts("a.astro", src, FONTS).map((v) => v.message),
 				['"Comic Sans MS" is not imported in global.css'],
 			);
+		}
+	});
+	it("reads string literals inside style expressions", () => {
+		const font = "font-family: 'Comic Sans MS', serif";
+		for (const attribute of [
+			`style={"${font}"}`,
+			`style={on ? "color: red" : "${font}"}`,
+			`style={\`${font}; animation-delay: \${i}s\`}`,
+		]) {
+			flagged(onlyImportedFonts("a.astro", `<p ${attribute}>x</p>`, FONTS), "font-not-imported");
 		}
 	});
 	it("stops at the end of the style attribute", () => {

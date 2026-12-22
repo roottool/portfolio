@@ -103,12 +103,23 @@ function styleBlocks(file: string, src: string): StyleBlock[] {
 const stripComments = (css: string): string =>
 	css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
 
-/** Bodies of `style="..."` and style={`...`} attributes in .astro markup. */
+const STRING_LITERAL = /(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
+
+/**
+ * CSS carried by `style` attributes in .astro markup: a quoted value, or every string
+ * literal inside a `style={...}` expression.
+ */
 function inlineStyles(file: string, src: string): StyleBlock[] {
 	if (!file.endsWith(".astro")) return [];
-	return [...src.matchAll(/\sstyle=(?:(["'])([\s\S]*?)\1|\{`([\s\S]*?)`\})/g)].map((m) => {
-		const css = m[2] ?? m[3] ?? "";
-		return { css, offset: (m.index ?? 0) + m[0].lastIndexOf(css) };
+	return [...src.matchAll(/\sstyle=(?:(["'])([\s\S]*?)\1|\{)/g)].flatMap((m) => {
+		const last = (m.index ?? 0) + m[0].length - 1;
+		if (m[2] !== undefined) return [{ css: m[2], offset: last - m[2].length }];
+		const close = matchingBrace(src, last);
+		if (close === -1) return [];
+		return [...src.slice(last + 1, close).matchAll(STRING_LITERAL)].map((literal) => ({
+			css: literal[2] ?? "",
+			offset: last + 1 + literal.index + 1,
+		}));
 	});
 }
 
@@ -204,6 +215,32 @@ function enclosingPreludes(css: string, index: number): string[] {
 	return open;
 }
 
+/** `:not(...)` removed: `:not(:hover)` describes the resting state. */
+function withoutNegations(selector: string): string {
+	const start = selector.indexOf(":not(");
+	if (start === -1) return selector;
+	const close = matchingParen(selector, start + 4);
+	return selector.slice(0, start) + withoutNegations(selector.slice(close + 1));
+}
+
+/** Split a selector list on the commas that are not inside parentheses. */
+function selectorList(prelude: string): string[] {
+	const out = [""];
+	let depth = 0;
+	for (const char of prelude) {
+		if (char === "(") depth++;
+		else if (char === ")") depth--;
+		if (char === "," && depth === 0) out.push("");
+		else out[out.length - 1] += char;
+	}
+	return out;
+}
+
+/** True when the block applies only on :hover or :focus. At-rules are not selectors. */
+const isEmphasisOnly = (prelude: string): boolean =>
+	!prelude.trim().startsWith("@") &&
+	selectorList(prelude).every((s) => /:(?:hover|focus)/.test(withoutNegations(s)));
+
 /** Gradients rest on `*-dim`; the plain accent token is kept for :hover and :focus. */
 export function restingGradientsUseDimTokens(file: string, src: string): Violation[] {
 	const out: Violation[] = [];
@@ -213,7 +250,7 @@ export function restingGradientsUseDimTokens(file: string, src: string): Violati
 			const open = m.index + m[0].length - 1;
 			const token = PLAIN_ACCENT.exec(css.slice(open, matchingParen(css, open) + 1))?.[1];
 			if (!token) continue;
-			if (enclosingPreludes(css, m.index).some((p) => /:(?:hover|focus)/.test(p))) continue;
+			if (enclosingPreludes(css, m.index).some(isEmphasisOnly)) continue;
 			out.push(
 				violation(
 					"gradient-dim",
