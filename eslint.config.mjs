@@ -5,7 +5,7 @@ import { defineConfig } from "eslint/config";
 import globals from "globals";
 
 export default defineConfig(
-	gitignore({ root: true }),
+	gitignore({ root: true, filesGitModules: [] }),
 	{
 		ignores: ["public"],
 	},
