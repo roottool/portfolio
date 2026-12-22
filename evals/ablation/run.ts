@@ -2,12 +2,13 @@
  * Blinded instruction-ablation harness. Run it OUTSIDE the Claude Code sandbox: it needs the
  * `claude` CLI logged in, network access, and a working `astro build`.
  *
- *   bun evals/ablation/run.ts run --base <rev> --original <rev> [--out DIR] [--replicates 3]
+ *   bun evals/ablation/run.ts run --base <rev> [--out DIR] [--replicates 3]
  *                                 [--worker sonnet] [--judge opus]
  *   bun evals/ablation/run.ts report --out DIR
  *
- * `--base` is the commit holding the pruned text (condition B) and these files.
- * `--original` is the commit before pruning (condition A).
+ * A stopped run resumes when repeated with the same `--out` and settings.
+ *
+ * `--base` is the commit holding the text under test (conditions R and B) and these files.
  * See PREREGISTRATION.md; the prune rule is read from there, never from this file.
  */
 import { spawnSync } from "node:child_process";
@@ -17,10 +18,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { designPoints, forbiddenTouched, pageProbes, type ProbeResult } from "./probes.ts";
+import { parseScores, readSession, type Exit, type Session } from "./session.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
-const CONDITIONS = ["A", "B", "C"] as const;
+/** Smallest text set first: the prune rule walks them in this order. */
+const CONDITIONS = ["C", "R", "B"] as const;
 type Condition = (typeof CONDITIONS)[number];
 
 /** Paths whose content is the variable under test. Nothing else may differ between conditions. */
@@ -83,7 +86,7 @@ function textBytes(dir: string): number {
 const hashFile = (f: string): string =>
 	crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
 
-function prepare(cond: Condition, base: string, original: string, dir: string): void {
+function prepare(cond: Condition, base: string, dir: string): void {
 	fs.mkdirSync(dir, { recursive: true });
 	extractFromRev(base, ["."], dir);
 	for (const p of [...TEXT_PATHS, ...REMOVED_EVERYWHERE])
@@ -93,13 +96,8 @@ function prepare(cond: Condition, base: string, original: string, dir: string): 
 	delete pkg.scripts["lint:docs"];
 	delete pkg.scripts["lint:evals"];
 	fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, "\t")}\n`);
-	if (cond === "A") extractFromRev(original, TEXT_PATHS, dir);
-	if (cond === "B")
-		extractFromRev(
-			base,
-			TEXT_PATHS.filter((p) => p !== ".claude/agents"),
-			dir,
-		);
+	if (cond === "R") extractFromRev(base, ["AGENTS.md", "CLAUDE.md"], dir);
+	if (cond === "B") extractFromRev(base, ["AGENTS.md", "CLAUDE.md", ".claude/skills"], dir);
 	if (cond === "C") {
 		for (const f of ["AGENTS.md", "CLAUDE.md"]) {
 			fs.writeFileSync(path.join(dir, f), git("show", `${base}:evals/ablation/conditions/C/${f}`));
@@ -140,9 +138,20 @@ function assertTextOnlyDiffers(dirs: Record<string, string>): void {
 const TOOLS =
 	"Read,Write,Edit,Glob,Grep,Skill,Bash(bun *),Bash(git diff*),Bash(git status*),Bash(ls*),Bash(cat *)";
 
-function runWorker(dir: string, task: string, model: string): string {
-	const r = sh(
-		"claude",
+/** Unlike `sh`, a timeout or crash is returned rather than thrown, so the caller can retry. */
+function claude(argv: string[], cwd: string, input: string, timeout: number): Exit {
+	const r = spawnSync("claude", [...argv, "--output-format", "stream-json", "--verbose"], {
+		encoding: "utf8",
+		maxBuffer: 1 << 30,
+		cwd,
+		input,
+		timeout,
+	});
+	return { status: r.status, error: r.error, stdout: r.stdout ?? "" };
+}
+
+function runWorker(dir: string, task: string, model: string): Exit {
+	return claude(
 		[
 			"-p",
 			"--model",
@@ -154,16 +163,14 @@ function runWorker(dir: string, task: string, model: string): string {
 			"acceptEdits",
 			"--allowedTools",
 			TOOLS,
-			"--output-format",
-			"stream-json",
-			"--verbose",
 			"--no-session-persistence",
 			"--max-budget-usd",
 			"5",
 		],
-		{ cwd: dir, input: task, timeout: 25 * 60_000 },
+		dir,
+		task,
+		25 * 60_000,
 	);
-	return r.stdout;
 }
 
 interface Audit {
@@ -281,6 +288,9 @@ const CRITERIA = [
 	"minimal_diff",
 ] as const;
 
+/** Per cell for the worker (leaks included), and per diff for the judge. */
+const MAX_ATTEMPTS = 3;
+
 function blindDiff(dir: string): string {
 	return sh("git", ["diff", "--cached", "HEAD"], { cwd: dir })
 		.stdout.split("\n")
@@ -288,7 +298,13 @@ function blindDiff(dir: string): string {
 		.join("\n");
 }
 
-function judge(diff: string, base: string, model: string, cwd: string): Record<string, number> {
+function judge(
+	diff: string,
+	base: string,
+	model: string,
+	cwd: string,
+	onFailure: (attempt: number, reason: string) => void,
+): { scores: Record<string, number>; models: string[] } {
 	const sibling = git("show", `${base}:src/components/GitHubContributions.astro`);
 	const prompt = `You grade a code change to an Astro portfolio that uses a dark "Visual Kei" design system.
 Task given to the author: add a "Writing" section listing 3 articles (one Japanese title), new-tab links, a pulsing gold dot on new items, a brighter-red title on hover.
@@ -303,26 +319,30 @@ ${diff.slice(0, 60_000)}
 Score each criterion as an integer 0-5: ${CRITERIA.join(", ")}.
 sibling_consistency: reads like the existing component. design_utility_reuse: reuses shared classes and --vk-* tokens instead of reinventing. accessibility_semantics: keyboard/focus parity, aria on decoration, reduced motion. minimal_diff: nothing unrelated changed.
 Reply with only a JSON object mapping each criterion to its score.`;
-	const r = sh(
-		"claude",
-		[
-			"-p",
-			"--model",
-			model,
-			"--setting-sources",
-			"project",
-			"--strict-mcp-config",
-			"--disallowedTools",
-			"Read,Write,Edit,Bash,Glob,Grep,Skill,WebFetch,WebSearch",
-			"--no-session-persistence",
-		],
-		{ cwd, input: prompt, timeout: 10 * 60_000 },
-	);
-	const json = /\{[^{}]*\}/.exec(r.stdout)?.[0] ?? "{}";
-	const parsed = JSON.parse(json) as Record<string, number>;
-	return Object.fromEntries(
-		CRITERIA.map((c) => [c, Math.max(0, Math.min(5, Math.round(parsed[c] ?? 0)))]),
-	);
+	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+		const session: Session = readSession(
+			claude(
+				[
+					"-p",
+					"--model",
+					model,
+					"--setting-sources",
+					"project",
+					"--strict-mcp-config",
+					"--disallowedTools",
+					"Read,Write,Edit,Bash,Glob,Grep,Skill,WebFetch,WebSearch",
+					"--no-session-persistence",
+				],
+				cwd,
+				prompt,
+				10 * 60_000,
+			),
+		);
+		const scores = session.failure === null ? parseScores(session.text, CRITERIA) : null;
+		if (scores) return { scores, models: session.models };
+		onFailure(attempt, session.failure ?? "reply has no complete score object");
+	}
+	throw new Error(`judge failed ${MAX_ATTEMPTS} times; see failures.jsonl`);
 }
 
 // ── Commands ─────────────────────────────────────────────────────────
@@ -339,13 +359,50 @@ interface RunRecord {
 	judgeScores: Record<string, number>;
 	audit: Audit;
 	bytesOfText: number;
+	models: { worker: string[]; judge: string[] };
 }
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
 
+/** Everything that must match for recorded cells to be mixed with new ones. */
+interface Settings {
+	base: string;
+	preregSha256: string;
+	worker: string;
+	judge: string;
+	replicates: number;
+}
+
+interface Results extends Settings {
+	expected: number;
+	records: RunRecord[];
+}
+
+const readResults = (file: string): Results => JSON.parse(fs.readFileSync(file, "utf8")) as Results;
+
+/** The cells already recorded in `file`, refusing results produced under other settings. */
+function recorded(file: string, settings: Settings): RunRecord[] {
+	if (!fs.existsSync(file)) return [];
+	const previous = readResults(file);
+	const differing = (["base", "preregSha256", "worker", "judge", "replicates"] as const).filter(
+		(key) => previous[key] !== settings[key],
+	);
+	if (differing.length > 0) {
+		throw new Error(
+			`${file} was produced with a different ${differing.join(", ")}; use another --out`,
+		);
+	}
+	return previous.records;
+}
+
+/** Writes through a temporary file so an interrupted run cannot leave a truncated one. */
+function writeResults(file: string, results: Results): void {
+	fs.writeFileSync(`${file}.tmp`, JSON.stringify(results, null, 2));
+	fs.renameSync(`${file}.tmp`, file);
+}
+
 function runAll(): void {
 	const base = git("rev-parse", flag("base")).trim();
-	const original = git("rev-parse", flag("original")).trim();
 	const out = path.resolve(flag("out", fs.mkdtempSync(path.join(os.tmpdir(), "ablation-"))));
 	const reps = Number(flag("replicates", "3"));
 	const prereg = git("show", `${base}:evals/ablation/PREREGISTRATION.md`);
@@ -355,63 +412,100 @@ function runAll(): void {
 	const task = git("show", `${base}:evals/ablation/task.md`);
 	const worker = flag("worker", "sonnet");
 	const judgeModel = flag("judge", "opus");
+	const settings: Settings = {
+		base,
+		preregSha256: crypto.createHash("sha256").update(prereg).digest("hex"),
+		worker,
+		judge: judgeModel,
+		replicates: reps,
+	};
+	const resultsPath = path.join(out, "results.json");
+	const records = recorded(resultsPath, settings);
+	const expected = CONDITIONS.length * reps;
+	const save = () => writeResults(resultsPath, { ...settings, expected, records });
+	const done = new Set(records.map((r) => r.cell));
 	const cells = shuffle(
 		CONDITIONS.flatMap((c) => Array.from({ length: reps }, (_, i) => ({ c, i }))),
-	);
+	).filter(({ c, i }) => !done.has(`${c}${i + 1}`));
 	fs.mkdirSync(path.join(out, "transcripts"), { recursive: true });
 	const staging = Object.fromEntries(CONDITIONS.map((c) => [c, path.join(out, "staging", c)]));
-	for (const c of CONDITIONS) prepare(c, base, original, staging[c] ?? "");
+	for (const c of CONDITIONS) prepare(c, base, staging[c] ?? "");
 	assertTextOnlyDiffers(staging);
 	fs.rmSync(path.join(out, "staging"), { recursive: true, force: true });
 	const emptyDir = fs.mkdtempSync(path.join(out, "judge-cwd-"));
-	const records: RunRecord[] = [];
-	for (const { c, i } of cells) {
-		for (let attempt = 1; attempt <= 3; attempt++) {
-			const blindId = crypto.randomBytes(4).toString("hex");
-			const dir = path.join(out, "work", blindId);
-			prepare(c, base, original, dir);
-			const bytesOfText = textBytes(dir);
-			const transcript = runWorker(dir, task, worker);
-			fs.writeFileSync(path.join(out, "transcripts", `${blindId}.jsonl`), transcript);
-			const a = audit(transcript, dir);
-			if (a.leak && attempt < 3) {
+	save();
+	if (done.size > 0) console.error(`resuming: ${done.size}/${expected} cells already recorded`);
+	const started = Date.now();
+	try {
+		for (const { c, i } of cells) {
+			const cell = `${c}${i + 1}`;
+			const progress = (message: string) => {
+				const seconds = Math.round((Date.now() - started) / 1000);
 				console.error(
-					`leak in ${c}${i} attempt ${attempt}: ${a.leakEvidence.slice(0, 3).join("; ")} -> rerun`,
+					`[${records.length + 1}/${expected}] ${cell} ${message} (+${Math.floor(seconds / 60)}m${seconds % 60}s)`,
 				);
-				continue;
+			};
+			const recordFailure = (stage: string, blindId: string, attempt: number, reason: string) => {
+				progress(`${stage} failure, attempt ${attempt}: ${reason}`);
+				fs.appendFileSync(
+					path.join(out, "failures.jsonl"),
+					`${JSON.stringify({ cell, stage, blindId, attempt, reason })}\n`,
+				);
+			};
+			progress("start");
+			for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+				const blindId = crypto.randomBytes(4).toString("hex");
+				const dir = path.join(out, "work", blindId);
+				prepare(c, base, dir);
+				const bytesOfText = textBytes(dir);
+				progress("worker");
+				const exit = runWorker(dir, task, worker);
+				fs.writeFileSync(path.join(out, "transcripts", `${blindId}.jsonl`), exit.stdout);
+				const session = readSession(exit);
+				if (session.failure !== null) {
+					recordFailure("worker", blindId, attempt, session.failure);
+					if (attempt < MAX_ATTEMPTS) continue;
+					throw new Error(`worker failed in ${cell}; see ${out}/failures.jsonl`);
+				}
+				const a = audit(exit.stdout, dir);
+				if (a.leak) {
+					recordFailure("leak", blindId, attempt, a.leakEvidence.slice(0, 3).join("; "));
+					if (attempt < MAX_ATTEMPTS) continue;
+					throw new Error(`worker leaked in ${cell}; see ${out}/failures.jsonl`);
+				}
+				progress("score");
+				const { probes } = score(dir, base);
+				progress("judge");
+				const judged = judge(blindDiff(dir), base, judgeModel, emptyDir, (judgeAttempt, reason) =>
+					recordFailure("judge", blindId, judgeAttempt, reason),
+				);
+				const automated = sum(probes.map((p) => p.points));
+				const judgeTotal = sum(Object.values(judged.scores));
+				progress(`done: ${automated + judgeTotal}`);
+				records.push({
+					cell,
+					condition: c,
+					blindId,
+					attempt,
+					automated,
+					judge: judgeTotal,
+					total: automated + judgeTotal,
+					probes,
+					judgeScores: judged.scores,
+					audit: a,
+					bytesOfText,
+					models: { worker: session.models, judge: judged.models },
+				});
+				save();
+				break;
 			}
-			const { probes } = score(dir, base);
-			const judgeScores = judge(blindDiff(dir), base, judgeModel, emptyDir);
-			const automated = sum(probes.map((p) => p.points));
-			const judgeTotal = sum(Object.values(judgeScores));
-			records.push({
-				cell: `${c}${i + 1}`,
-				condition: c,
-				blindId,
-				attempt,
-				automated,
-				judge: judgeTotal,
-				total: automated + judgeTotal,
-				probes,
-				judgeScores,
-				audit: a,
-				bytesOfText,
-			});
-			fs.writeFileSync(
-				path.join(out, "results.json"),
-				JSON.stringify(
-					{
-						base,
-						original,
-						preregSha256: crypto.createHash("sha256").update(prereg).digest("hex"),
-						records,
-					},
-					null,
-					2,
-				),
-			);
-			break;
 		}
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		throw new Error(
+			`${reason}\nRecorded cells are kept: repeat the same command with --out ${out} to resume.`,
+			{ cause: error },
+		);
 	}
 	console.log(`done: ${out}\nnext: bun evals/ablation/run.ts report --out ${out}`);
 }
@@ -431,10 +525,14 @@ const median = (xs: number[]): number => {
 
 function report(): void {
 	const out = path.resolve(flag("out"));
-	const data = JSON.parse(fs.readFileSync(path.join(out, "results.json"), "utf8")) as {
-		records: RunRecord[];
-		preregSha256: string;
-	};
+	const resultsPath = path.join(out, "results.json");
+	if (!fs.existsSync(resultsPath)) {
+		throw new Error(`--out must be the directory that holds results.json, got: ${out}`);
+	}
+	const data = readResults(resultsPath);
+	if (data.records.length !== data.expected) {
+		throw new Error(`incomplete run: ${data.records.length}/${data.expected} cells recorded`);
+	}
 	const prereg = fs.readFileSync(path.join(HERE, "PREREGISTRATION.md"), "utf8");
 	const gain = Number(/MIN_MEDIAN_GAIN:\s*(\d+)/.exec(prereg)?.[1]);
 	if (!Number.isFinite(gain)) throw new Error("MIN_MEDIAN_GAIN not found in PREREGISTRATION.md");
@@ -457,7 +555,7 @@ function report(): void {
 		);
 	}
 	lines.push("", "## Decisions");
-	for (const next of ["B", "A"] as const) {
+	for (const next of ["R", "B"] as const) {
 		const wins = med(next) - med(keep) >= gain;
 		lines.push(
 			`- ${next} vs ${keep}: ${med(next)} - ${med(keep)} = ${med(next) - med(keep)} -> ${wins ? `keep ${next}` : `delete ${next}-only text`}`,
@@ -476,6 +574,9 @@ function report(): void {
 			`- ${c}: opened ${[...opened].join(", ") || "none"}; Skill calls: ${skills.length}; leaks: ${by(c).filter((r) => r.audit.leak).length}`,
 		);
 	}
+	const models = (role: "worker" | "judge") =>
+		[...new Set(data.records.flatMap((r) => r.models[role]))].join(", ") || "unknown";
+	lines.push("", "## Models", `- worker: ${models("worker")}`, `- judge: ${models("judge")}`);
 	const failing = new Map<string, string[]>();
 	for (const r of data.records)
 		for (const p of r.probes)

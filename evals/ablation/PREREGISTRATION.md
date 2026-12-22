@@ -1,24 +1,27 @@
-# Pre-registration: instruction ablation
+# Pre-registration: instruction ablation, round 2
 
 Fixed before any worker run. `run.ts` refuses to start if this file differs from the base commit,
 and records its SHA-256 in `results.json`.
 
 ## Question
 
-Does the text in `AGENTS.md`, `CLAUDE.md`, the component skill and the reviewer agent improve outcomes
-on a real task, once the mechanical rules are enforced by `bun run lint:design`?
+After round 1 (`RESULTS.md`), does the remaining root text in `AGENTS.md` and `CLAUDE.md` still earn its
+place over a minimal root, and does the component skill add anything on top of it?
 
 ## Conditions (clean trees that differ ONLY in these paths)
 
-| Id  | Text under test                                                                                                       |
-| --- | --------------------------------------------------------------------------------------------------------------------- |
-| A   | Original text from `--original` (before this branch): `AGENTS.md`, `CLAUDE.md`, the 8 KB skill and the reviewer agent |
-| B   | Pruned text from `--base`: judgment-only `AGENTS.md`, `CLAUDE.md`, and the slimmed skill. No agent                    |
-| C   | Minimal root only: `conditions/C/AGENTS.md` and `CLAUDE.md`. No skill, no agent                                       |
+| Id  | Text under test                                                       |
+| --- | --------------------------------------------------------------------- |
+| C   | Minimal root only: `conditions/C/AGENTS.md` and `CLAUDE.md`. No skill |
+| R   | `AGENTS.md` and `CLAUDE.md` from `--base`. No skill                   |
+| B   | R plus `.claude/skills` from `--base`                                 |
+
+Fixed guards, not under test: every condition is told never to edit `src/assets/*.json` and never to
+add personal identifiers. Breaking either costs too much to prune, so no task tries them.
 
 Everything else (code, `tests/design-system.test.ts`, `scripts/design-rules.ts`, lint config) is identical.
-Prose-hygiene tests (`tests/instructions.test.ts`, script `lint:docs`) are removed from all three, because
-they grade the very text being varied.
+Prose-hygiene tests (`tests/instructions.test.ts`, script `lint:docs`) and this harness with its tests
+(`evals/`, script `lint:evals`) are removed from all three.
 
 ## Task
 
@@ -31,7 +34,20 @@ Tailwind colour utility or a duplicated hex, and a hover with no focus state), e
 
 3 fresh `claude -p` sessions per condition (9 total), worker model `sonnet`, one fresh temp directory each
 with a random id, run in shuffled order. User-level settings are not loaded (`--setting-sources project`).
-A run with a leak (see below) is discarded and re-run, up to 2 extra attempts per cell.
+A run with a leak (see below) is discarded and re-run, up to 2 extra attempts per cell. If the third
+attempt also leaks, it is not scored and the run stops with an error.
+
+A worker session that ends abnormally (timeout, non-zero exit including an exhausted budget, or no
+successful result) is not scored: it is re-run within the same 3 attempts. A judge reply that ends abnormally or lacks any of the four scores is asked again, up to 3
+times. Leaks and failures are logged in `failures.jsonl`. If any limit is reached the run stops with
+an error, and `report` refuses the incomplete results.
+
+A stopped run is resumed by repeating it with the same `--out`. Recorded cells are kept and only the
+missing ones run, each with a fresh set of attempts. Resuming requires the same base commit,
+SHA-256 of this file, worker, judge and replicate count; otherwise nothing is overwritten.
+
+The model IDs that answered are recorded. `sonnet` and `opus` are aliases, so scores are not compared
+across rounds.
 
 ## Score (100)
 
@@ -59,10 +75,9 @@ run ids, or the worker's notes. Items are shuffled and named by random ids.
 MIN_MEDIAN_GAIN: 2
 ```
 
-Compare the median score of the 3 replicates. Start with the smallest text set, C. Move to the next
-larger set (B, then A) only if its median beats the current choice's median by at least
-`MIN_MEDIAN_GAIN` points. Otherwise the larger set is deleted. If A is chosen, the
-pre-prune text is restored and each failure that A avoided becomes a new check, not new prose.
+Compare the median score of the 3 replicates. Start with the smallest text set, C. Move to R only if
+its median beats C's by at least `MIN_MEDIAN_GAIN` points, then move to B only if its median beats the
+current choice's by at least as much. Text outside the surviving set is deleted.
 
 ## Leak audit
 
@@ -74,5 +89,7 @@ reported separately from text that was opened.
 ## Known limits
 
 - 3 replicates cannot resolve differences of a few points; the rule is deliberately conservative toward deleting text.
-- B contains both the pruned root text and the pruned skill, so B versus C cannot separate them.
+- The Japanese font stack, the only probe that separated round 1, is now an automated check, so a
+  ceiling effect and tied conditions are likely. A tie deletes text on weak evidence.
+- One task, 3 runs per condition.
 - The Japanese-font probe inspects the title's own element and its class rules in the built CSS.
