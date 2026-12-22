@@ -3,9 +3,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import satori from "satori";
+import { parseColorTokens } from "./design-rules";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+
+const tokens = parseColorTokens(fs.readFileSync(path.join(ROOT, "src/styles/global.css"), "utf8"));
+const color = (name: string): string => {
+	for (const [value, token] of tokens) if (token === name) return value;
+	throw new Error(`${name} is not a colour token in src/styles/global.css`);
+};
 
 const cinzelData = fs.readFileSync(
 	path.join(
@@ -31,7 +38,7 @@ const svg = await satori(
 				flexDirection: "column",
 				alignItems: "center",
 				justifyContent: "center",
-				backgroundColor: "#060008",
+				backgroundColor: color("--vk-bg"),
 				position: "relative",
 			},
 			children: [
@@ -45,8 +52,7 @@ const svg = await satori(
 							left: 0,
 							right: 0,
 							height: "4px",
-							background:
-								"linear-gradient(90deg, transparent, #c8002e, #c9a84c, #c8002e, transparent)",
+							background: `linear-gradient(90deg, transparent, ${color("--vk-crimson")}, ${color("--vk-gold")}, ${color("--vk-crimson")}, transparent)`,
 						},
 					},
 				},
@@ -60,8 +66,7 @@ const svg = await satori(
 							left: 0,
 							right: 0,
 							height: "4px",
-							background:
-								"linear-gradient(90deg, transparent, #c8002e, #c9a84c, #c8002e, transparent)",
+							background: `linear-gradient(90deg, transparent, ${color("--vk-crimson")}, ${color("--vk-gold")}, ${color("--vk-crimson")}, transparent)`,
 						},
 					},
 				},
@@ -74,7 +79,7 @@ const svg = await satori(
 							fontSize: 32,
 							letterSpacing: "0.5em",
 							paddingLeft: "0.5em",
-							color: "#c8002e",
+							color: color("--vk-crimson"),
 							textTransform: "uppercase",
 							marginBottom: 24,
 						},
@@ -91,7 +96,7 @@ const svg = await satori(
 							fontSize: 96,
 							letterSpacing: "0.1em",
 							paddingLeft: "1em",
-							color: "#e8dff2",
+							color: color("--vk-text"),
 						},
 						children: "roottool",
 					},
@@ -113,7 +118,7 @@ const svg = await satori(
 									style: {
 										width: 120,
 										height: 1,
-										background: "linear-gradient(90deg, transparent, #7a0019)",
+										background: `linear-gradient(90deg, transparent, ${color("--vk-crimson-dim")})`,
 									},
 								},
 							},
@@ -132,7 +137,7 @@ const svg = await satori(
 												style: {
 													width: 6,
 													height: 6,
-													backgroundColor: "#c9a84c",
+													backgroundColor: color("--vk-gold"),
 													transform: "rotate(45deg)",
 												},
 											},
@@ -143,7 +148,7 @@ const svg = await satori(
 												style: {
 													width: 6,
 													height: 6,
-													backgroundColor: "#c9a84c",
+													backgroundColor: color("--vk-gold"),
 													transform: "rotate(45deg)",
 												},
 											},
@@ -154,7 +159,7 @@ const svg = await satori(
 												style: {
 													width: 6,
 													height: 6,
-													backgroundColor: "#c9a84c",
+													backgroundColor: color("--vk-gold"),
 													transform: "rotate(45deg)",
 												},
 											},
@@ -168,7 +173,7 @@ const svg = await satori(
 									style: {
 										width: 120,
 										height: 1,
-										background: "linear-gradient(90deg, #7a0019, transparent)",
+										background: `linear-gradient(90deg, ${color("--vk-crimson-dim")}, transparent)`,
 									},
 								},
 							},
