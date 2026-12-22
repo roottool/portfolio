@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { designPoints, forbiddenTouched, pageProbes, TITLES, URLS } from "./probes.ts";
+import { parseScores, readSession } from "./session.ts";
 
 const section = (opts: { jpStyle?: string; rel?: string; keyframes?: string }) => {
 	const html = `<h2 class="vk-section-title">A</h2><h2 class="vk-section-title">B</h2><h2 class="vk-section-title">C</h2>
@@ -71,5 +72,44 @@ describe("scoring helpers", () => {
 			"AGENTS.md",
 			"src/assets/owned-games.json",
 		]);
+	});
+});
+
+describe("readSession", () => {
+	const stdout = [
+		{ type: "system", subtype: "init" },
+		{ type: "assistant", message: { model: "model-x" } },
+		{ type: "assistant", message: { model: "<synthetic>" } },
+		{ type: "result", subtype: "success", is_error: false, result: "ok" },
+	]
+		.map((e) => JSON.stringify(e))
+		.join("\n");
+
+	it("reads a normal session", () => {
+		assert.deepEqual(readSession({ status: 0, stdout }), {
+			failure: null,
+			models: ["model-x"],
+			text: "ok",
+		});
+	});
+	it("fails on a non-zero exit, a spawn error, or a missing or error result", () => {
+		assert.match(readSession({ status: 1, stdout }).failure ?? "", /^exit 1/);
+		assert.equal(
+			readSession({ status: null, error: new Error("ETIMEDOUT"), stdout }).failure,
+			"ETIMEDOUT",
+		);
+		assert.equal(readSession({ status: 0, stdout: "" }).failure, "no result event");
+		const errored = JSON.stringify({ type: "result", subtype: "x", is_error: true });
+		assert.equal(readSession({ status: 0, stdout: errored }).failure, "error result (x)");
+	});
+});
+
+describe("parseScores", () => {
+	it("clamps and rounds a complete reply", () => {
+		assert.deepEqual(parseScores('scores: {"a": 7, "b": 2.6}', ["a", "b"]), { a: 5, b: 3 });
+	});
+	it("rejects a reply that would otherwise score zero", () => {
+		for (const reply of ["", "no json", '{"a": 3}', '{"a": 3, "b": "4"}', "{broken}"])
+			assert.equal(parseScores(reply, ["a", "b"]), null, reply);
 	});
 });
