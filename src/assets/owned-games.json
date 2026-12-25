@@ -84,7 +84,7 @@
 			},
 			{
 				"appid": 7670,
-				"name": "BioShock",
+				"name": "BioShock (2007)",
 				"playtime_forever": 0
 			},
 			{
@@ -104,7 +104,7 @@
 			},
 			{
 				"appid": 8870,
-				"name": "BioShock Infinite: Legacy Edition",
+				"name": "BioShock Infinite",
 				"playtime_forever": 0
 			},
 			{
@@ -994,12 +994,12 @@
 			},
 			{
 				"appid": 409710,
-				"name": "BioShock: Legacy Edition",
+				"name": "BioShock Remastered",
 				"playtime_forever": 0
 			},
 			{
 				"appid": 409720,
-				"name": "BioShock 2: Legacy Edition",
+				"name": "BioShock 2 Remastered",
 				"playtime_forever": 0
 			},
 			{
@@ -1650,7 +1650,7 @@
 			{
 				"appid": 1771300,
 				"name": "Kingdom Come: Deliverance II",
-				"playtime_forever": 12675
+				"playtime_forever": 12762
 			},
 			{
 				"appid": 1850570,
@@ -1675,7 +1675,7 @@
 			{
 				"appid": 1938090,
 				"name": "Call of Duty®",
-				"playtime_forever": 22655
+				"playtime_forever": 22683
 			},
 			{
 				"appid": 1979310,
@@ -1775,7 +1775,7 @@
 			{
 				"appid": 2807960,
 				"name": "Battlefield™ 6",
-				"playtime_forever": 9437
+				"playtime_forever": 9467
 			},
 			{
 				"appid": 2881650,
