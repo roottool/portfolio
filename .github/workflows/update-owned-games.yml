@@ -70,6 +70,40 @@ jobs:
           }' temp-owned-games.json > temp-owned-games-slim.json
           mv temp-owned-games-slim.json temp-owned-games.json
 
+      # Newer games keep artwork under a hashed path that cannot be derived from the appid.
+      # The site shows 12 games; 24 leaves room for reordering.
+      - name: Add artwork paths for the most played games
+        run: |
+          set -e
+          set -o pipefail
+
+          jq -c '{
+            ids: [[.response.games[] | select(.playtime_forever > 0)] | sort_by(-.playtime_forever)[:24][] | { appid }],
+            context: { language: "english", country_code: "US" },
+            data_request: { include_assets: true }
+          }' temp-owned-games.json > temp-store-query.json
+
+          curl -sSf --max-time 30 --get --data-urlencode "input_json@temp-store-query.json" \
+            -o temp-store-items.json \
+            "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/"
+
+          jq --slurpfile store temp-store-items.json '
+            ($store[0].response.store_items
+              | map(select(.assets.asset_url_format and .assets.small_capsule)
+                | {
+                    key: (.appid | tostring),
+                    value: (.assets as $a
+                      | $a.asset_url_format
+                      | sub("\\$\\{FILENAME\\}"; $a.small_capsule)
+                      | sub("\\?.*$"; ""))
+                  })
+              | from_entries) as $capsules
+            | .response.games |= map($capsules[.appid | tostring] as $path
+                | if $path then . + { capsule: $path } else . end)
+          ' temp-owned-games.json > temp-owned-games-artwork.json
+          mv temp-owned-games-artwork.json temp-owned-games.json
+          rm temp-store-query.json temp-store-items.json
+
       - name: Format and move JSON
         run: |
           bunx oxfmt temp-owned-games.json

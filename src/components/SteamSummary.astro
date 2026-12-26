@@ -1,5 +1,12 @@
 ---
-import { processGames, STEAM, type OwnedGamesResponse } from "@/features/steam/utils";
+import { getImage } from "astro:assets";
+import {
+	capsuleUrl,
+	isImageAvailable,
+	processGames,
+	STEAM,
+	type OwnedGamesResponse,
+} from "@/features/steam/utils";
 
 export interface Props {
 	data: OwnedGamesResponse;
@@ -13,7 +20,19 @@ if (!data?.games || !Array.isArray(data.games)) {
 }
 
 // Process games using service layer
-const games = processGames(data.games).slice(0, 12);
+const games = await Promise.all(
+	processGames(data.games)
+		.slice(0, 12)
+		.map(async (game) => {
+			const src = capsuleUrl(game);
+			if (!(await isImageAvailable(src))) {
+				console.warn(`Steam artwork is unavailable: ${game.name} (${src})`);
+				return { ...game, artwork: undefined };
+			}
+			const image = await getImage({ src, width: 231, height: 87, format: "avif", quality: 55 });
+			return { ...game, artwork: image.src };
+		}),
+);
 ---
 
 <section class="flex flex-col gap-4 flex-1 min-h-0">
@@ -34,17 +53,21 @@ const games = processGames(data.games).slice(0, 12);
 				style={`animation: vk-fade-in 0.6s ${0.04 * index}s ease both;`}
 			>
 				<div style="position: relative; overflow: hidden; border-radius: 1px">
-					<img
-						src={`${STEAM.CDN_URL}${game.appid}/capsule_184x69.jpg`}
-						srcset={`${STEAM.CDN_URL}${game.appid}/capsule_184x69.jpg 184w, ${STEAM.CDN_URL}${game.appid}/capsule_231x87.jpg 231w`}
-						sizes="(max-width: 640px) 184px, 231px"
-						alt={game.name}
-						class="game-image w-full object-cover transition-all duration-500"
-						loading="lazy"
-						decoding="async"
-						width="231"
-						height="87"
-					/>
+					{game.artwork ? (
+						<img
+							src={game.artwork}
+							alt={game.name}
+							class="game-image w-full object-cover transition-all duration-500"
+							loading="lazy"
+							decoding="async"
+							width="231"
+							height="87"
+						/>
+					) : (
+						<span aria-hidden="true" class="game-image game-image-missing">
+							✦
+						</span>
+					)}
 					<!-- Crimson overlay on hover -->
 					<span aria-hidden="true" class="game-overlay"></span>
 				</div>
@@ -87,6 +110,11 @@ const games = processGames(data.games).slice(0, 12);
 		aspect-ratio: 231 / 87;
 		filter: saturate(0.7) brightness(0.85);
 		transition: filter 0.5s ease;
+	}
+	.game-image-missing {
+		display: grid;
+		place-items: center;
+		color: var(--vk-gold);
 	}
 	.group:hover .game-image,
 	.group:focus-visible .game-image {
