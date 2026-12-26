@@ -59,7 +59,6 @@ const jsonLd = {
 		<link rel="apple-touch-icon" href="/android-chrome-192x192.png" />
 		<link rel="preconnect" href="https://cdn.cloudflare.steamstatic.com" />
 		<link rel="preconnect" href="https://open.spotify.com" />
-		<link rel="preconnect" href="https://i.scdn.co" />
 		<link rel="preload" href={cinzelDecorative700} as="font" type="font/woff2" crossorigin />
 		<script
 			is:inline
@@ -126,7 +125,6 @@ const jsonLd = {
 						0 0 30px rgba(200, 0, 46, 0.4),
 						0 0 80px rgba(200, 0, 46, 0.1);
 					animation:
-						vk-fade-in 0.8s 0.1s ease both,
 						vk-flicker 8s 2s ease infinite,
 						vk-glitch 16s 5s linear infinite;
 				"
@@ -164,7 +162,7 @@ const jsonLd = {
 		<main
 			id="main-content"
 			tabindex="-1"
-			class="grid-area-main max-w-7xl mx-auto w-full px-4 sm:px-8 py-10 xl:overflow-hidden grid xl:grid-rows-1 gap-8 sm:grid-cols-2 xl:grid-cols-[3fr_2fr]"
+			class="grid-area-main max-w-7xl mx-auto w-full px-4 sm:px-8 py-10 xl:overflow-hidden grid grid-cols-1 xl:grid-rows-1 gap-8 sm:grid-cols-2 xl:grid-cols-[3fr_2fr]"
 			style="animation: vk-fade-in 0.9s 0.4s ease both"
 		>
 			<slot />

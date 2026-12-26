@@ -40,9 +40,8 @@ const games = processGames(data.games).slice(0, 12);
 						sizes="(max-width: 640px) 184px, 231px"
 						alt={game.name}
 						class="game-image w-full object-cover transition-all duration-500"
-						loading={index < 6 ? "eager" : "lazy"}
+						loading="lazy"
 						decoding="async"
-						fetchpriority={index < 6 ? "high" : undefined}
 						width="231"
 						height="87"
 					/>
