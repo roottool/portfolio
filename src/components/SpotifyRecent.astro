@@ -1,4 +1,6 @@
 ---
+// Must be a user-created public playlist: Wrapped playlists are empty for logged-out visitors.
+const PLAYLIST_ID = "76ULr5ragl5sdQJIWlFIJ5";
 ---
 
 <section class="flex flex-col gap-4">
@@ -49,7 +51,7 @@
 		<iframe
 			title="Soundtrack"
 			style="border-radius: 0; display: block"
-			src="https://open.spotify.com/embed/playlist/37i9dQZEVXgwZxBWqjPPDU?utm_source=generator&theme=0&si=d0ab58437bde489a"
+			src={`https://open.spotify.com/embed/playlist/${PLAYLIST_ID}?utm_source=generator&theme=0`}
 			height="352"
 			allowfullscreen
 			allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
