@@ -232,6 +232,16 @@ const jsonLd = {
 				</a>
 			</p>
 		</footer>
+
+		<!-- Cloudflare Web Analytics. The site token is public by design. -->
+		{import.meta.env.PROD && (
+			<script
+				is:inline
+				type="module"
+				src="https://static.cloudflareinsights.com/beacon.min.js"
+				data-cf-beacon='{"token": "636aee94eaf8409c8cfe145c6fa53fb1"}'
+			/>
+		)}
 	</body>
 </html>
 

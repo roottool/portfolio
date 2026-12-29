@@ -358,6 +358,9 @@ export function dataTextHasJapaneseFallback(file: string, src: string): Violatio
 
 // ── Static-only ──────────────────────────────────────────────────────
 
+/** The only client script allowed: the Cloudflare Web Analytics beacon, loaded by its exact URL. */
+const ANALYTICS_BEACON = /\ssrc="https:\/\/static\.cloudflareinsights\.com\/beacon\.min\.js"/;
+
 export function staticOnly(file: string, src: string): Violation[] {
 	if (!file.endsWith(".astro")) return [];
 	const out: Violation[] = [];
@@ -373,14 +376,14 @@ export function staticOnly(file: string, src: string): Violation[] {
 		);
 	}
 	for (const m of src.matchAll(/<script\b[^>]*>/gi)) {
-		if (!m[0].includes("application/ld+json")) {
+		if (!m[0].includes("application/ld+json") && !ANALYTICS_BEACON.test(m[0])) {
 			out.push(
 				violation(
 					"static-only",
 					file,
 					src,
 					m.index ?? 0,
-					"<script> ships client JavaScript (only JSON-LD is allowed)",
+					"<script> ships client JavaScript (only JSON-LD and the analytics beacon are allowed)",
 				),
 			);
 		}

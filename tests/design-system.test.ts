@@ -275,6 +275,8 @@ describe("Japanese text", () => {
 	});
 });
 
+const externalScript = (src: string): string => `<script is:inline type="module" src="${src}" />`;
+
 describe("static-only (no client-side JavaScript)", () => {
 	it("has no client directives, scripts, or inline handlers", () => {
 		clean(scan(staticOnly));
@@ -289,6 +291,20 @@ describe("static-only (no client-side JavaScript)", () => {
 			staticOnly("a.astro", '<script is:inline type="application/ld+json" set:html={x} />').length,
 			0,
 		);
+	});
+
+	it("allows only the exact Cloudflare analytics beacon", () => {
+		const beacon = "https://static.cloudflareinsights.com/beacon.min.js";
+		clean(staticOnly("a.astro", externalScript(beacon)));
+		flagged(staticOnly("a.astro", externalScript(`${beacon}?x`)), "static-only");
+		flagged(
+			staticOnly("a.astro", externalScript("https://static.cloudflareinsights.com/other.js")),
+		);
+		flagged(
+			staticOnly("a.astro", externalScript("https://example.com/beacon.min.js")),
+			"static-only",
+		);
+		flagged(staticOnly("a.astro", `<script data-src="${beacon}">alert(1)</script>`), "static-only");
 	});
 
 	it("configures a static output and no client framework", () => {

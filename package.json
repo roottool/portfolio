@@ -3,7 +3,7 @@
 	"version": "1.0.0",
 	"private": true,
 	"description": "My portfolio with Astro using TypeScript.",
-	"homepage": "https://portfolio-6od.pages.dev",
+	"homepage": "https://portfolio.roottool.workers.dev",
 	"bugs": {
 		"url": "https://github.com/roottool/portfolio/issues"
 	},
