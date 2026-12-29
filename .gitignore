@@ -5,6 +5,7 @@ node_modules/
 
 # build output
 dist/
+.cloudflare/
 
 # generated types
 .astro/
